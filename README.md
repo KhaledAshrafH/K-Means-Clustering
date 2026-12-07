@@ -1,76 +1,146 @@
-# K-Means Clustering Algorithm
+<div align="center">
 
-This program implements the K-means clustering algorithm using OpenMP APIs. The K-means algorithm is a popular method of vector quantization that aims to partition n observations into k clusters. Each observation is assigned to the cluster with the nearest mean, serving as a prototype of the cluster.
+<img src="assets/cover.png" alt="K-Means Clustering cover" width="100%" />
 
-## Application and Use Cases
+# K-Means Clustering
 
-The K-means algorithm finds applications in various domains, including:
+**Lloyd's K-Means for 2-D points in C with OpenMP: one thread per cluster computes that cluster's distances and its new centroid in parallel.**
 
-- **Market Segmentation**: Identifying distinct groups of customers based on their purchasing behavior and preferences.
-- **Document Clustering**: Grouping similar documents together based on their content to aid in information retrieval and text mining.
-- **Image Segmentation**: Dividing an image into meaningful regions or objects based on color, texture, or other visual features.
-- **Image Compression**: Reducing the size of an image by representing it using a smaller number of cluster centroids.
+<p>
+  <img src="https://img.shields.io/badge/C-A8B9CC?style=for-the-badge&logo=c&logoColor=black" alt="C" />
+  <img src="https://img.shields.io/badge/OpenMP-4B8BBE?style=for-the-badge" alt="OpenMP" />
+</p>
 
-## Algorithm Overview
+<a href="https://khaledashraf.vercel.app/en/projects/k-means-clustering"><b>Portfolio</b></a> &nbsp;•&nbsp; <a href="https://github.com/KhaledAshrafH/K-Means-Clustering/issues"><b>Report an Issue</b></a>
 
-The K-means algorithm follows these steps:
+</div>
 
-1. **Specify the number of clusters, K**: Determine the desired number of clusters to partition the data.
-2. **Initialize centroids**: Randomly select K data points as the initial cluster centroids.
-3. **Iterate until convergence**:
-   - **Assign data points to clusters**: Calculate the distance between each data point and the cluster centroids. Assign each data point to the cluster with the closest centroid.
-   - **Update cluster centroids**: Recalculate the centroids by taking the average of all data points assigned to each cluster.
-   - **Check for convergence**: Repeat the above steps until the centroids no longer change significantly or a maximum number of iterations is reached.
+---
 
-## Distance Calculation
+## 📖 About
 
-The Euclidean distance formula is used to calculate the distance between a data point and its closest centroid. Given two points (x1, y1) and (x2, y2), the Euclidean distance is computed as:
-```
-distance = sqrt((x1 - x2)^2 + (y1 - y2)^2)
-```
+**K-Means** partitions *n* points into *k* clusters so that every point belongs to the cluster with the nearest mean (its **centroid**). This program runs **Lloyd's algorithm** on the 2-D points in `points.txt` and parallelises it with **OpenMP** in C.
 
-## Requirements
+The parallel design maps clusters to threads: **k is the number of OpenMP threads**, so with a static schedule each thread owns exactly one cluster. It computes that cluster's row of the distance matrix and then recomputes that cluster's centroid. The assignment brief behind it asked for OpenMP only (no MPI), input read from `points.txt`, and one thread per cluster.
 
-To run the program, the following requirements should be met:
+## ✨ Highlights
 
-1. **Known number of data points**: The number of data points to be clustered should be known in advance.
-2. **Data points in 2 dimensions**: The data points should be represented as (x, y) coordinates in a 2-dimensional space.
-3. **OpenMP APIs only**: The program should use only OpenMP APIs for parallel computing and not MPI APIs.
-4. **Read data points from a file**: The program should read the data points from a file named "points.txt" within the C script. The format of the file should have each data point on a separate line.
-5. **Program output**: The program should display the clusters and their corresponding data points in the following format:
-```
-  Cluster 1:
-  (x1, y1)
-  (x2, y2)
-  ...
+- **Lloyd's algorithm**: assign every point to its nearest centroid, move each centroid to the mean of its points, and repeat until no centroid moves (or 7 iterations).
+- **One thread per cluster**: `#pragma omp parallel` + `#pragma omp for schedule(static)` over the *k* clusters, in both parallel phases.
+- **k × n distance matrix** (`diff[k][n]`, a C99 variable-length array) filled in parallel with the Euclidean distance.
+- **Exact convergence test**: the loop stops as soon as every new centroid equals the previous one.
+- **Random initial centroids**: the point indices are shuffled (Fisher–Yates) and the first *k* points become the centroids. `k` is capped at the number of points.
+
+## 🧠 How It Works
+
+```mermaid
+flowchart LR
+    R["Read points.txt"] --> K["k = number of threads<br/>shuffle → k initial centroids"]
+    K --> D["Parallel: thread i fills<br/>row i of diff[k][n]"]
+    D --> A["Serial: each point →<br/>nearest centroid"]
+    A --> U["Parallel: thread i averages<br/>the points of cluster i"]
+    U -- "a centroid moved<br/>(max 7 iterations)" --> D
+    U --> P["Print the clusters"]
 ```
 
-6. **Number of threads**: The number of threads used should be equal to the number of clusters specified when running the program.
-7. **Stopping criteria**: The program should allow flexibility in choosing the maximum number of iterations or a threshold for the centroid difference error to determine convergence.
+| Phase | Runs on | Work per iteration |
+|---|---|---|
+| Distances to centroids | *k* threads, one row of `diff` each | O(k · n) distance evaluations |
+| Assignment to the nearest centroid | master thread, scans each column of `diff` | O(k · n) comparisons |
+| Centroid update | *k* threads, each scans the *n* points for its own cluster | O(n) per thread |
+| Convergence check | master thread | O(k) |
 
-## Usage
+Each thread writes only its own row `diff[i][*]` and its own `centroid[i]`, so with private loop indices (see the Roadmap) the parallel phases need no locks or atomics.
 
-Follow these steps to use the program:
+## 🖥️ Example
 
-1. **Compile the program**: Use a C compiler that supports OpenMP to compile the program.
-2. **Prepare the data file**: Create a file named "points.txt" and populate it with the data points to be clustered. Each data point should be on a separate line, with the x and y coordinates separated by a space or comma.
-3. **Run the program**: Execute the compiled program.
-4. **Observe the output**: The program will display the clusters and their corresponding data points in the console.
+`points.txt` holds the 8 points of a well-known K-Means exercise, one `x y` pair per line: (2, 10), (2, 5), (8, 4), (5, 8), (7, 5), (6, 4), (1, 2), (4, 9).
 
-Note: Ensure that the number of clusters specified when running the program matches the desired number of clusters for partitioning the data.
+Run with **3 threads, so k = 3**:
 
+```console
+$ OMP_NUM_THREADS=3 ./kmeans
+Cluster 1:
+(2,5)
+(1,2)
+Cluster 2:
+(8,4)
+(7,5)
+(6,4)
+Cluster 3:
+(2,10)
+(5,8)
+(4,9)
+```
 
-## Contributing
+With glibc's default (unseeded) `rand()`, the shuffle picks **(1,2)**, **(5,8)** and **(2,10)** as the starting centroids, the same starting centroids the exercise uses. Printing the centroids after each iteration shows Lloyd's algorithm converging:
 
-Contributions are welcome! If you find any issues or have suggestions for improvement, please open an issue or submit a pull request.
+| Iteration | Centroid 1 | Centroid 2 | Centroid 3 |
+|:-:|:-:|:-:|:-:|
+| start | (1, 2) | (5, 8) | (2, 10) |
+| 1 | (1.50, 3.50) | (6.00, 6.00) | (2.00, 10.00) |
+| 2 | (1.50, 3.50) | (6.50, 5.25) | (3.00, 9.50) |
+| 3 | (1.50, 3.50) | (7.00, 4.33) | (3.67, 9.00) |
+| 4 | unchanged | unchanged | unchanged → stop |
 
+Changing the thread count changes *k*:
 
-## Authors
+| Threads (= k) | Clusters printed |
+|:-:|---|
+| 2 | {(2,5) (1,2)} · {(2,10) (8,4) (5,8) (7,5) (6,4) (4,9)} |
+| 3 | {(2,5) (1,2)} · {(8,4) (7,5) (6,4)} · {(2,10) (5,8) (4,9)} |
+| 4 | {(2,5) (1,2)} · {(5,8) (4,9)} · {(2,10)} · {(8,4) (7,5) (6,4)} |
 
-- [Khaled Ashraf Hanafy Mahmoud - 20190186](https://github.com/KhaledAshrafH).
-- [Ahmed Sayed Hassan Youssef - 20190034](https://github.com/AhmedSayed117).
-- [Samah Moustafa Hussien Mahmoud - 20190248](https://github.com/Samah-20190248).
+## 🛠️ Tech Stack
 
-## License
+| Area | Technologies |
+|---|---|
+| **Language** | C99 |
+| **Parallelism** | OpenMP: parallel regions, omp for with a static schedule, private clauses |
+| **Build** | gcc -fopenmp, CMakeLists.txt (CLion project) |
+| **Concepts** | K-Means (Lloyd's algorithm), Euclidean distance matrix, Fisher–Yates shuffle, Shared-memory parallelism |
 
-This program is licensed under the [MIT License](LICENSE.md).
+## 📁 Project Structure
+
+```text
+K-Means-Clustering
+├── main.c           # input, shuffle, Lloyd iterations with OpenMP, output
+├── points.txt       # input points: integer "x y" pairs, whitespace-separated
+└── CMakeLists.txt   # CLion project (C99)
+```
+
+## 🚀 Getting Started
+
+**Prerequisites:** GCC or Clang with OpenMP support.
+
+```bash
+git clone https://github.com/KhaledAshrafH/K-Means-Clustering.git
+cd K-Means-Clustering
+gcc -std=c99 -O2 -fopenmp main.c -o kmeans -lm
+OMP_NUM_THREADS=3 ./kmeans          # 3 threads → 3 clusters
+```
+
+Run it from the folder that contains `points.txt`. Coordinates are read as integers separated by spaces or newlines (no commas), and up to 100 points are supported.
+
+> [!NOTE]
+> `CMakeLists.txt` does not link OpenMP or the math library yet, so a plain CMake build fails at link time (`omp_get_num_threads`, `sqrt`). Use the `gcc` command above, or add `find_package(OpenMP REQUIRED)` and `target_link_libraries(pASS PRIVATE OpenMP::OpenMP_C m)`.
+
+## 👥 Team
+
+| Name | GitHub |
+|---|---|
+| Khaled Ashraf Hanafy | [@KhaledAshrafH](https://github.com/KhaledAshrafH) |
+| Ahmed Sayed Hassan | [@AhmedSayed117](https://github.com/AhmedSayed117) |
+| Samah Moustafa Hussien | [@SamahMoustafa](https://github.com/SamahMoustafa) |
+
+## 📄 License
+
+Distributed under the **MIT License**. See [`LICENSE.md`](LICENSE.md) for details.
+
+---
+
+<div align="center">
+  <sub>Built by <a href="https://github.com/KhaledAshrafH">Khaled Ashraf</a> &nbsp;·&nbsp; <a href="https://khaledashraf.vercel.app/en">Portfolio</a> &nbsp;·&nbsp; <a href="https://linkedin.com/in/5aleda4rf">LinkedIn</a></sub>
+  <br />
+  <sub>If you find this project useful, consider giving it a ⭐</sub>
+</div>
