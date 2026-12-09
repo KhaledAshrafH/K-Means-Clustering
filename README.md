@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/cover.png" alt="K-Means Clustering cover" width="100%" />
+<img src="K-Means-Clustering-cover-rounded.png" alt="K-Means Clustering cover" width="100%" />
 
 # K-Means Clustering
 
